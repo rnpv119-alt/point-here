@@ -1,0 +1,11 @@
+{
+  "name": "point-here",
+  "owner": { "name": "point-here contributors" },
+  "plugins": [
+    {
+      "name": "point-here",
+      "source": "./plugins/point-here",
+      "description": "Point at parts of a screen instead of describing them: draw on a screenshot while typing, and Claude gets your sentence with each mark tied to the element under it."
+    }
+  ]
+}

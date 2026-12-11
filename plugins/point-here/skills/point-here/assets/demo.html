@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>동네 책방 예약</title>
+<style>
+  body { margin: 0; font: 15px/1.5 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: #20222a; background: #f4f5f8; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; background: #fff; border-bottom: 1px solid #e3e5ec; }
+  header .logo { font-weight: 800; font-size: 18px; }
+  header nav { display: flex; gap: 14px; color: #5a5f70; }
+  #login { padding: 6px 12px; border: 1px solid #c9cddb; border-radius: 8px; background: #fff; }
+  main { padding: 16px; display: grid; gap: 14px; }
+  .hero { padding: 20px; border-radius: 14px; background: #24306b; color: #fff; }
+  .hero h1 { margin: 0 0 6px; font-size: 22px; }
+  .hero p { margin: 0 0 14px; opacity: .85; }
+  #cta { padding: 10px 16px; border: 0; border-radius: 10px; background: #ffd43b; font-weight: 700; }
+  .card { display: flex; gap: 12px; padding: 14px; border-radius: 14px; background: #fff; border: 1px solid #e3e5ec; }
+  .cover { flex: none; width: 64px; height: 88px; border-radius: 6px; background: #c7d0f2; }
+  .card h2 { margin: 0; font-size: 16px; }
+  .card .meta { color: #6c7183; font-size: 13px; }
+  .card .price { margin-top: 6px; font-weight: 700; }
+  .card button { margin-left: auto; align-self: center; padding: 8px 12px; border: 1px solid #24306b; border-radius: 8px; background: #fff; color: #24306b; }
+  footer { padding: 18px 16px 28px; color: #7a7f90; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">동네 책방</span>
+  <nav><span>신간</span><span>예약 내역</span></nav>
+  <button id="login">로그인</button>
+</header>
+<main>
+  <section class="hero">
+    <h1>이번 주 입고 도서</h1>
+    <p>예약하면 매장에서 3일간 보관해 드립니다.</p>
+    <button id="cta">전체 목록 보기</button>
+  </section>
+  <article class="card" data-testid="book-1"><div class="cover"></div><div><h2>밤의 도서관</h2><div class="meta">알베르토 망겔 · 인문</div><div class="price">16,200원</div></div><button>예약</button></article>
+  <article class="card" data-testid="book-2"><div class="cover"></div><div><h2>작은 것들의 신</h2><div class="meta">아룬다티 로이 · 소설</div><div class="price">13,500원</div></div><button>예약</button></article>
+  <article class="card" data-testid="book-3"><div class="cover"></div><div><h2>도시를 걷는 시간</h2><div class="meta">김별아 · 에세이</div><div class="price">14,400원</div></div><button>예약</button></article>
+</main>
+<footer>영업시간 11:00–20:00 · 월요일 휴무</footer>
+</body>
+</html>

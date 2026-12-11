@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>여기 표시하기</title>
+<meta name="claude:search" content="A screenshot annotation tool for giving UI feedback to Claude. You draw on a screenshot with a mouse or finger, rough strokes snap to clean rectangles, ellipses and arrows, and each mark drops a numbered reference into the message you are typing. Also known as point here, markup, screen annotation.">
+<style>
+:root {
+  /* layout: one-screen tool. top bar, zoomable screenshot stage, mark legend, message composer */
+  --bg: #e9e8ee;
+  --panel: #ffffff;
+  --ink: #1b1a23;
+  --muted: #696877;
+  --line: #d6d4df;
+  --mark: #ff2d55;
+  --accent: #2f2bd0;
+  --accent-ink: #ffffff;
+  --font: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", Roboto, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15141b; --panel: #22212b; --ink: #f1f0f6; --muted: #a09fae; --line: #383644;
+    --accent: #8f8cff; --accent-ink: #12111a; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15141b; --panel: #22212b; --ink: #f1f0f6; --muted: #a09fae; --line: #383644;
+  --accent: #8f8cff; --accent-ink: #12111a; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; touch-action: pan-x pan-y; overscroll-behavior: none; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.4 var(--font); -webkit-text-size-adjust: 100%; }
+button { font: inherit; color: inherit; }
+#app { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: column; }
+
+#bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#bar h1 { font-size: 15px; margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#hint { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tools { display: flex; gap: 6px; flex: none; }
+.tools button { white-space: nowrap; }
+.tools button { min-width: 36px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; }
+.tools button:disabled { opacity: .4; cursor: default; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#stage { flex: 1; min-height: 0; overflow: auto; display: grid; padding: 12px; -webkit-overflow-scrolling: touch; }
+#wrap { position: relative; margin: auto; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2), 0 8px 28px rgba(0,0,0,.16); }
+#shot { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+#ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+#ink .new { animation: snap .32s ease-out; }
+@keyframes snap { from { opacity: .15; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #ink .new { animation: none; } }
+
+#legend { display: flex; gap: 6px; padding: 6px 12px; overflow-x: auto; background: var(--panel); border-top: 1px solid var(--line); min-height: 42px; align-items: center; }
+#legend:empty::before { content: attr(data-empty); color: var(--muted); font-size: 13px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 280px; height: 30px; padding: 0 4px 0 4px; border: 1px solid var(--line); border-radius: 15px; background: var(--bg); font-size: 13px; }
+.chip b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--mark); color: #fff; font-size: 12px; }
+.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip button { width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; }
+.chip button:hover { background: var(--line); }
+
+#composer { display: flex; gap: 8px; align-items: flex-end; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); background: var(--panel); }
+#msg { flex: 1; min-width: 0; min-height: 44px; max-height: 132px; resize: none; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); font: 16px/1.45 var(--font); }
+#send { flex: none; height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 700; cursor: pointer; }
+#send:disabled { opacity: .5; cursor: default; }
+
+#toast { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 9px 14px; border-radius: 10px; background: var(--ink); color: var(--panel); font-size: 14px; pointer-events: none; opacity: 0; transition: opacity .2s; }
+#toast.on { opacity: 1; }
+
+.sheet { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(10,9,16,.55); z-index: 10; }
+.sheet[hidden] { display: none; }
+.card { width: min(460px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 16px; background: var(--panel); }
+.card h2 { margin: 0; font-size: 18px; text-wrap: balance; }
+.card p { margin: 0; color: var(--muted); }
+.card textarea { width: 100%; height: 140px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.row button { height: 42px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; }
+.row button.primary { border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+@media (max-width: 520px) { #hint { display: none; } #bar h1 { flex: 1; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="bar">
+    <h1 id="title">여기 표시하기</h1>
+    <span id="hint"></span>
+    <div class="tools">
+      <button id="undo" type="button" disabled></button>
+      <button id="zoomOut" type="button" aria-label="zoom out">−</button>
+      <button id="fit" type="button"></button>
+      <button id="zoomIn" type="button" aria-label="zoom in">+</button>
+    </div>
+  </header>
+  <main id="stage"><div id="wrap"><img id="shot" alt=""><svg id="ink" xmlns="http://www.w3.org/2000/svg"></svg></div></main>
+  <div id="legend"></div>
+  <footer id="composer">
+    <textarea id="msg" rows="1" autocomplete="off"></textarea>
+    <button id="send" type="button"></button>
+  </footer>
+</div>
+<div id="toast" role="status"></div>
+<div id="done" class="sheet" hidden><div class="card">
+  <h2 id="doneTitle"></h2><p id="doneBody"></p>
+  <div class="row"><button id="again" type="button" class="primary"></button></div>
+</div></div>
+<div id="copy" class="sheet" hidden><div class="card">
+  <h2 id="copyTitle"></h2><p id="copyBody"></p>
+  <textarea id="copyText" readonly></textarea>
+  <div class="row"><button id="copyBtn" type="button" class="primary"></button><button id="copyClose" type="button"></button></div>
+</div></div>
+
+<script>
+(function () {
+'use strict';
+var $ = function (id) { return document.getElementById(id); };
+var MARK = '#ff2d55';
+var MAX_MARKS = 50;
+
+/* ---------- strings ---------- */
+var STR = {
+  ko: {
+    title: '여기 표시하기',
+    hintMouse: '드래그해서 표시 · 클릭하면 요소 선택 · 대충 그려도 도형으로 정리됩니다',
+    hintTouch: '한 손가락으로 표시 · 두 손가락으로 이동/확대',
+    undo: '되돌리기', fit: '맞춤', send: '보내기', sending: '보내는 중',
+    placeholder: '설명을 쓰다가 화면에 표시하면 그 자리에 ①②가 들어갑니다',
+    legendEmpty: '화면에 표시하면 여기에 목록이 생깁니다',
+    empty: '화면에 표시하거나 설명을 써 주세요',
+    tooMany: '표시는 50개까지 가능합니다',
+    loadFail: '화면 데이터를 불러오지 못했습니다',
+    doneTitle: '보냈습니다',
+    doneLocal: 'Claude가 표시 내용을 받았습니다. 대화 창으로 돌아가세요.',
+    doneArtifact: '저장했습니다. 채팅으로 돌아가 "보냈어"라고 한마디만 입력하면 Claude가 읽어 갑니다.',
+    again: '더 표시하기',
+    copyTitle: '채팅에 붙여넣어 주세요',
+    copyBody: '자동 전송이 안 되는 환경입니다. 아래 내용을 복사해서 채팅에 붙여넣으면 됩니다.',
+    copyBtn: '복사', copied: '복사했습니다', copyClose: '닫기', copyManual: '길게 눌러 직접 복사해 주세요',
+    rect: '사각형', ellipse: '원', arrow: '화살표', free: '자유선', pin: '지점', tap: '요소', area: '영역'
+  },
+  en: {
+    title: 'Point here',
+    hintMouse: 'Drag to mark · click to pick an element · rough strokes snap to clean shapes',
+    hintTouch: 'One finger marks · two fingers pan and zoom',
+    undo: 'Undo', fit: 'Fit', send: 'Send', sending: 'Sending',
+    placeholder: 'Type your note; marking the screen drops ①② where the cursor is',
+    legendEmpty: 'Marks you draw are listed here',
+    empty: 'Mark the screen or write a note first',
+    tooMany: 'Up to 50 marks',
+    loadFail: 'Could not load the screen data',
+    doneTitle: 'Sent',
+    doneLocal: 'Claude has your marks. Go back to the conversation.',
+    doneArtifact: 'Saved. Go back to the chat and say "sent" so Claude picks it up.',
+    again: 'Mark more',
+    copyTitle: 'Paste this into the chat',
+    copyBody: 'Automatic sending is not available here. Copy the text below and paste it into the chat.',
+    copyBtn: 'Copy', copied: 'Copied', copyClose: 'Close', copyManual: 'Select the text and copy it',
+    rect: 'box', ellipse: 'circle', arrow: 'arrow', free: 'freehand', pin: 'point', tap: 'element', area: 'area'
+  }
+};
+var T = STR.ko;
+
+/* ---------- state ---------- */
+var B = null;               // bundle.json
+var W = 0, H = 0;           // page size in CSS px (mark coordinate space)
+var E = [];                 // element boxes
+var zoom = 1, userZoomed = false;
+var marks = [];             // {id, shape, ...geometry, tap, target, contains, from, to, gone}
+var newId = 0;              // id of the mark to animate
+var lastInput = 'mouse';
+var composing = false;
+var submitCount = 0;
+
+var stage = $('stage'), wrap = $('wrap'), ink = $('ink'), shot = $('shot'), ta = $('msg');
+
+/* ---------- number glyphs ---------- */
+var GLYPH_RE = /[①-⑳㉑-㉟㊱-㊿]/g;
+function glyph(n) {
+  if (n <= 20) return String.fromCharCode(0x2460 + n - 1);
+  if (n <= 35) return String.fromCharCode(0x3251 + n - 21);
+  return String.fromCharCode(0x32B1 + n - 36);
+}
+function glyphId(ch) {
+  var c = ch.charCodeAt(0);
+  if (c >= 0x2460 && c <= 0x2473) return c - 0x2460 + 1;
+  if (c >= 0x3251 && c <= 0x325F) return c - 0x3251 + 21;
+  if (c >= 0x32B1 && c <= 0x32BF) return c - 0x32B1 + 36;
+  return 0;
+}
+
+/* ---------- geometry ---------- */
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function bboxOf(pts) {
+  var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (var i = 0; i < pts.length; i++) { var p = pts[i]; if (p.x < x0) x0 = p.x; if (p.y < y0) y0 = p.y; if (p.x > x1) x1 = p.x; if (p.y > y1) y1 = p.y; }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+function pathLen(pts) { var l = 0; for (var i = 1; i < pts.length; i++) l += dist(pts[i - 1], pts[i]); return l; }
+function resample(pts, n, len) {
+  var step = len / (n - 1), out = [pts[0]], acc = 0, prev = pts[0];
+  for (var i = 1; i < pts.length; i++) {
+    var cur = pts[i], d = dist(prev, cur);
+    while (d > 0 && acc + d >= step) {
+      var t = (step - acc) / d;
+      prev = { x: prev.x + (cur.x - prev.x) * t, y: prev.y + (cur.y - prev.y) * t };
+      out.push(prev); d = dist(prev, cur); acc = 0;
+    }
+    acc += d; prev = cur;
+  }
+  while (out.length < n) out.push(pts[pts.length - 1]);
+  return out;
+}
+function segDist(p, a, b) {
+  var dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  if (!l2) return dist(p, a);
+  var t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+}
+function simplify(pts, eps) {            // Ramer-Douglas-Peucker
+  if (pts.length < 3) return pts.slice();
+  var keep = new Uint8Array(pts.length), stack = [[0, pts.length - 1]];
+  keep[0] = keep[pts.length - 1] = 1;
+  while (stack.length) {
+    var s = stack.pop(), a = s[0], b = s[1], md = 0, mi = -1;
+    for (var i = a + 1; i < b; i++) { var d = segDist(pts[i], pts[a], pts[b]); if (d > md) { md = d; mi = i; } }
+    if (md > eps) { keep[mi] = 1; stack.push([a, mi], [mi, b]); }
+  }
+  return pts.filter(function (_, i) { return keep[i]; });
+}
+
+/* Turn a rough stroke into a clean shape. z = screen px per page px. */
+function recognize(raw, z) {
+  var pts = [raw[0]];
+  for (var i = 1; i < raw.length; i++) if (dist(raw[i], pts[pts.length - 1]) > 0.01) pts.push(raw[i]);
+  var len = pathLen(pts), bb = bboxOf(pts), diag = Math.hypot(bb.w, bb.h);
+  if (pts.length < 2 || (len * z < 14 && diag * z < 10)) return { shape: 'point', x: raw[0].x, y: raw[0].y };
+  var rs = resample(pts, 64, len), a = rs[0], b = rs[rs.length - 1], chord = dist(a, b);
+  if (chord / len > 0.86) {
+    var md = 0;
+    for (i = 1; i < rs.length - 1; i++) md = Math.max(md, segDist(rs[i], a, b));
+    if (md / chord < 0.13) return { shape: 'arrow', x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+  }
+  var closed = (chord < 0.3 * diag && len > 1.7 * diag) || (chord < 0.5 * diag && len > 2.3 * diag);
+  if (closed) {
+    var cx = bb.x + bb.w / 2, cy = bb.y + bb.h / 2, rx = bb.w / 2 || 1, ry = bb.h / 2 || 1, eE = 0, eR = 0;
+    for (i = 0; i < rs.length; i++) {
+      var u = (rs[i].x - cx) / rx, v = (rs[i].y - cy) / ry;
+      eE += Math.abs(Math.hypot(u, v) - 1);
+      eR += Math.abs(Math.max(Math.abs(u), Math.abs(v)) - 1);
+    }
+    var thin = Math.min(bb.w, bb.h) < 0.18 * Math.max(bb.w, bb.h);
+    return { shape: (!thin && eE < eR) ? 'ellipse' : 'rect', x: bb.x, y: bb.y, w: bb.w, h: bb.h };
+  }
+  return { shape: 'free', pts: simplify(pts, 2.5 / z), x: bb.x, y: bb.y, w: bb.w, h: bb.h };
+}
+
+/* ---------- element lookup ---------- */
+function area(r) { return r.w * r.h; }
+function inter(a, b) {
+  var w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+function elAt(x, y) {
+  var best = null;
+  for (var i = 0; i < E.length; i++) {
+    var e = E[i];
+    if (x >= e.x && y >= e.y && x <= e.x + e.w && y <= e.y + e.h && (!best || area(e) <= area(best))) best = e;
+  }
+  return best;
+}
+function resolveRegion(r) {
+  var best = null, bestIou = 0, holder = null, inside = [], ra = area(r) || 1, i, e, ov;
+  for (i = 0; i < E.length; i++) {
+    e = E[i]; ov = inter(e, r); if (!ov) continue;
+    var iou = ov / (area(e) + ra - ov);
+    if (iou >= bestIou) { bestIou = iou; best = e; }
+    if (ov / ra >= 0.9 && (!holder || area(e) <= area(holder))) holder = e;
+    if (ov / (area(e) || 1) >= 0.75) inside.push(e);
+  }
+  var set = {}; inside.forEach(function (x) { set[x.i] = 1; });
+  var outer = inside.filter(function (x) { return !(x.p in set); }).slice(0, 6);
+  if (best && bestIou >= 0.45) return { iou: bestIou, target: best, contains: [] };
+  return { iou: bestIou, target: holder, within: true, contains: outer };
+}
+function refEl(e) {
+  if (!e) return null;
+  var o = { sel: e.sel, tag: e.tag, box: [e.x, e.y, e.w, e.h] };
+  ['text', 'label', 'role', 'comp', 'src'].forEach(function (k) { if (e[k]) o[k] = e[k]; });
+  return o;
+}
+function r1(n) { return Math.round(n * 10) / 10; }
+
+/* Attach what the mark points at; snap boxes onto an element when they clearly match one. */
+function finishMark(g) {
+  var m = g, hit;
+  if (g.shape === 'point') {
+    hit = E.length ? elAt(g.x, g.y) : null;
+    if (hit && area(hit) < 0.6 * W * H) m = { shape: 'rect', tap: true, x: hit.x, y: hit.y, w: hit.w, h: hit.h, target: refEl(hit) };
+    else m = { shape: 'pin', x: g.x, y: g.y };
+  } else if (g.shape === 'arrow') {
+    if (E.length) { m.from = refEl(elAt(g.x1, g.y1)); m.to = refEl(elAt(g.x2, g.y2)); }
+  } else if (E.length) {
+    var res = resolveRegion(g);
+    if (g.shape === 'rect' && res.target && !res.within && res.iou >= 0.6) {
+      m.x = res.target.x; m.y = res.target.y; m.w = res.target.w; m.h = res.target.h; m.snapped = true;
+    }
+    m.target = refEl(res.target);
+    if (res.within) m.within = true;
+    if (res.contains.length) m.contains = res.contains.map(refEl);
+  }
+  return m;
+}
+
+/* ---------- drawing marks as SVG (k = page px per visual px) ---------- */
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function n2(n) { return Math.round(n * 100) / 100; }
+function freePath(pts) {
+  if (pts.length < 3) return 'M' + pts.map(function (p) { return n2(p.x) + ' ' + n2(p.y); }).join('L');
+  var d = 'M' + n2(pts[0].x) + ' ' + n2(pts[0].y);
+  for (var i = 1; i < pts.length - 1; i++) {
+    var mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2;
+    d += 'Q' + n2(pts[i].x) + ' ' + n2(pts[i].y) + ' ' + n2(mx) + ' ' + n2(my);
+  }
+  var l = pts[pts.length - 1];
+  return d + 'L' + n2(l.x) + ' ' + n2(l.y);
+}
+function anchor(m, k) {
+  var x, y, r = 11 * k;
+  if (m.shape === 'rect') { x = m.x; y = m.y; }
+  else if (m.shape === 'ellipse') { x = m.x + m.w / 2 - m.w / 2 * 0.707; y = m.y + m.h / 2 - m.h / 2 * 0.707; }
+  else if (m.shape === 'arrow') { x = m.x1; y = m.y1; }
+  else if (m.shape === 'free') { x = m.pts[0].x; y = m.pts[0].y; }
+  else { x = m.x + 12 * k; y = m.y - 12 * k; }
+  return [Math.max(r, Math.min(W - r, x)), Math.max(r, Math.min(H - r, y))];
+}
+function shapeSVG(m, k) {
+  var tag, at, fill = 'none';
+  if (m.shape === 'rect') {
+    tag = 'rect'; at = 'x="' + n2(m.x) + '" y="' + n2(m.y) + '" width="' + n2(m.w) + '" height="' + n2(m.h) + '" rx="' + n2(4 * k) + '"';
+    if (m.tap) fill = 'rgba(255,45,85,.14)';
+  } else if (m.shape === 'ellipse') {
+    tag = 'ellipse'; at = 'cx="' + n2(m.x + m.w / 2) + '" cy="' + n2(m.y + m.h / 2) + '" rx="' + n2(m.w / 2) + '" ry="' + n2(m.h / 2) + '"';
+  } else if (m.shape === 'arrow') {
+    var ang = Math.atan2(m.y2 - m.y1, m.x2 - m.x1), L = Math.min(15 * k, dist({ x: m.x1, y: m.y1 }, { x: m.x2, y: m.y2 }) * 0.45);
+    var hx1 = m.x2 - L * Math.cos(ang - 0.45), hy1 = m.y2 - L * Math.sin(ang - 0.45);
+    var hx2 = m.x2 - L * Math.cos(ang + 0.45), hy2 = m.y2 - L * Math.sin(ang + 0.45);
+    tag = 'path'; at = 'd="M' + n2(m.x1) + ' ' + n2(m.y1) + 'L' + n2(m.x2) + ' ' + n2(m.y2) + 'M' + n2(hx1) + ' ' + n2(hy1) + 'L' + n2(m.x2) + ' ' + n2(m.y2) + 'L' + n2(hx2) + ' ' + n2(hy2) + '"';
+  } else if (m.shape === 'free') {
+    tag = 'path'; at = 'd="' + freePath(m.pts) + '"';
+  } else {
+    tag = 'circle'; at = 'cx="' + n2(m.x) + '" cy="' + n2(m.y) + '" r="' + n2(5 * k) + '"'; fill = MARK;
+  }
+  var common = ' stroke-linejoin="round" stroke-linecap="round"';
+  return '<' + tag + ' ' + at + ' fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="' + n2(6 * k) + '"' + common + '/>' +
+         '<' + tag + ' ' + at + ' fill="' + fill + '" stroke="' + MARK + '" stroke-width="' + n2(2.6 * k) + '"' + common + '/>';
+}
+function badgeSVG(m, k) {
+  var p = anchor(m, k);
+  return '<circle cx="' + n2(p[0]) + '" cy="' + n2(p[1]) + '" r="' + n2(11 * k) + '" fill="' + MARK + '" stroke="#fff" stroke-width="' + n2(2 * k) + '"/>' +
+    '<text x="' + n2(p[0]) + '" y="' + n2(p[1]) + '" dy=".35em" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="' + n2(13 * k) + '" fill="#fff">' + m.id + '</text>';
+}
+function marksSVG(k) {
+  var live = marks.filter(function (m) { return !m.gone; }), s = '';
+  live.forEach(function (m) { s += '<g' + (m.id === newId ? ' class="new"' : '') + '>' + shapeSVG(m, k) + '</g>'; });
+  live.forEach(function (m) { s += badgeSVG(m, k); });
+  return s;
+}
+
+/* ---------- render ---------- */
+function describe(m) {
+  var kind = m.tap ? T.tap : T[m.shape] || m.shape;
+  function name(e) {
+    if (!e) return '';
+    var s = e.comp ? '<' + e.comp + '>' : e.tag + (e.sel && e.sel.charAt(0) === '#' ? e.sel.split(/[\s>]/)[0] : '');
+    var t = e.text || e.label;
+    return s + (t ? ' "' + (t.length > 18 ? t.slice(0, 18) + '…' : t) + '"' : '');
+  }
+  if (m.shape === 'arrow') {
+    var f = name(m.from), t = name(m.to);
+    return kind + (f || t ? ' · ' + (f || '?') + ' → ' + (t || '?') : '');
+  }
+  var n = name(m.target);
+  if (m.within && n) return kind + ' · ' + n + ' ' + T.area;
+  return kind + (n ? ' · ' + n : '');
+}
+function render() {
+  var k = 1 / zoom;
+  var live = '<polyline id="live" fill="none" stroke="' + MARK + '" stroke-opacity=".75" stroke-width="' + n2(3 * k) + '" stroke-linecap="round" stroke-linejoin="round" points=""/>';
+  ink.innerHTML = marksSVG(k) + live;
+  newId = 0;
+}
+function renderLegend() {
+  var box = $('legend'); box.textContent = '';
+  marks.filter(function (m) { return !m.gone; }).forEach(function (m) {
+    var c = document.createElement('span'); c.className = 'chip';
+    var b = document.createElement('b'); b.textContent = m.id;
+    var s = document.createElement('span'); s.textContent = describe(m);
+    var x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'delete ' + m.id);
+    x.addEventListener('click', function () { removeMark(m.id); });
+    c.appendChild(b); c.appendChild(s); c.appendChild(x); box.appendChild(c);
+  });
+  $('undo').disabled = !marks.some(function (m) { return !m.gone; });
+}
+function refresh() { render(); renderLegend(); }
+
+var toastTimer = 0;
+function toast(msg) {
+  var t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('on'); }, 2200);
+}
+
+/* ---------- zoom ---------- */
+function fitZoom() { return Math.max(0.05, Math.min(1, (stage.clientWidth - 24) / W)); }
+function applyZoom(z, pagePt, clientPt) {
+  zoom = Math.max(Math.min(fitZoom(), 0.25), Math.min(8, z));
+  wrap.style.width = W * zoom + 'px'; wrap.style.height = H * zoom + 'px';
+  if (pagePt) {
+    var r = wrap.getBoundingClientRect();
+    stage.scrollLeft += r.left + pagePt.x * zoom - clientPt.x;
+    stage.scrollTop += r.top + pagePt.y * zoom - clientPt.y;
+  }
+  render();
+}
+function toPage(cx, cy) {
+  var r = wrap.getBoundingClientRect();
+  return { x: Math.max(0, Math.min(W, (cx - r.left) / zoom)), y: Math.max(0, Math.min(H, (cy - r.top) / zoom)) };
+}
+function zoomBy(f) {
+  var r = stage.getBoundingClientRect(), c = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  userZoomed = true; applyZoom(zoom * f, toPage(c.x, c.y), c);
+}
+
+/* ---------- message <-> marks ---------- */
+function autoGrow() { ta.style.height = 'auto'; ta.style.height = Math.min(132, ta.scrollHeight + 2) + 'px'; }
+function insertGlyph(id) {
+  var ch = glyph(id), wasFocused = document.activeElement === ta;
+  function put() {
+    var s = ta.selectionStart == null ? ta.value.length : ta.selectionStart, e = ta.selectionEnd == null ? s : ta.selectionEnd;
+    ta.setRangeText(ch, s, e, 'end');
+    autoGrow();
+    if (wasFocused || lastInput === 'mouse') ta.focus();
+  }
+  if (composing) { ta.blur(); setTimeout(put, 0); } else put();   // let the IME commit first
+}
+function syncFromText() {
+  var present = {};
+  (ta.value.match(GLYPH_RE) || []).forEach(function (ch) { present[glyphId(ch)] = 1; });
+  var changed = false;
+  marks.forEach(function (m) { var gone = !present[m.id]; if (gone !== !!m.gone) { m.gone = gone; changed = true; } });
+  if (changed) refresh();
+}
+function removeMark(id) {
+  marks = marks.filter(function (m) { return m.id !== id; });
+  var pos = ta.selectionStart, v = ta.value, g = glyph(id), out = '', cut = 0;
+  for (var i = 0; i < v.length; i++) { if (v.charAt(i) === g) { if (i < pos) cut++; } else out += v.charAt(i); }
+  ta.value = out; try { ta.setSelectionRange(pos - cut, pos - cut); } catch (e) {}
+  autoGrow(); refresh();
+}
+function addMark(g) {
+  if (marks.filter(function (m) { return !m.gone; }).length >= MAX_MARKS) { toast(T.tooMany); return; }
+  marks = marks.filter(function (m) { return !m.gone; });         // forget marks whose number was deleted from the text
+  var id = 1; marks.forEach(function (m) { if (m.id >= id) id = m.id + 1; });
+  var m = finishMark(g); m.id = id; marks.push(m); newId = id;
+  insertGlyph(id); refresh();
+}
+
+/* ---------- pointer input ---------- */
+var ptrs = {}, nPtrs = 0, stroke = null, pinch = null;
+function liveLine(pts) {
+  var el = $('live'); if (!el) return;
+  el.setAttribute('points', pts.map(function (p) { return n2(p.x) + ',' + n2(p.y); }).join(' '));
+}
+function pinchInfo() {
+  var ids = Object.keys(ptrs), a = ptrs[ids[0]], b = ptrs[ids[1]];
+  return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+}
+ink.addEventListener('pointerdown', function (e) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  ptrs[e.pointerId] = { x: e.clientX, y: e.clientY }; nPtrs = Object.keys(ptrs).length;
+  try { ink.setPointerCapture(e.pointerId); } catch (x) {}
+  lastInput = e.pointerType || 'mouse';
+  if (nPtrs === 1) stroke = { id: e.pointerId, pts: [toPage(e.clientX, e.clientY)] };
+  else if (nPtrs === 2) {
+    stroke = null; liveLine([]);
+    var pi = pinchInfo(); pinch = { d0: pi.d, z0: zoom, p0: toPage(pi.c.x, pi.c.y) };
+  }
+  e.preventDefault();
+});
+ink.addEventListener('pointermove', function (e) {
+  if (!ptrs[e.pointerId]) return;
+  ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
+  if (pinch && nPtrs >= 2) {
+    var pi = pinchInfo(); userZoomed = true;
+    applyZoom(pinch.z0 * pi.d / pinch.d0, pinch.p0, pi.c);
+  } else if (stroke && stroke.id === e.pointerId) {
+    stroke.pts.push(toPage(e.clientX, e.clientY)); liveLine(stroke.pts);
+  }
+});
+function endPointer(e, cancelled) {
+  if (!ptrs[e.pointerId]) return;
+  delete ptrs[e.pointerId]; nPtrs = Object.keys(ptrs).length;
+  if (nPtrs < 2) pinch = null;
+  if (stroke && stroke.id === e.pointerId) {
+    var s = stroke; stroke = null; liveLine([]);
+    if (!cancelled) addMark(recognize(s.pts, zoom));
+  }
+}
+ink.addEventListener('pointerup', function (e) { endPointer(e, false); });
+ink.addEventListener('pointercancel', function (e) { endPointer(e, true); });
+ink.addEventListener('mousedown', function (e) { e.preventDefault(); });          // keep the caret in the message box
+ink.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
+stage.addEventListener('wheel', function (e) {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault(); userZoomed = true;
+  var c = { x: e.clientX, y: e.clientY };
+  applyZoom(zoom * Math.exp(-e.deltaY * 0.01), toPage(c.x, c.y), c);
+}, { passive: false });
+
+/* ---------- output ---------- */
+function round(m) {
+  var o = { id: m.id, shape: m.shape };
+  if (m.tap) o.tap = true; if (m.snapped) o.snapped = true; if (m.within) o.within = true;
+  ['x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2'].forEach(function (k) { if (typeof m[k] === 'number') o[k] = r1(m[k]); });
+  if (m.pts) o.pts = m.pts.map(function (p) { return { x: r1(p.x), y: r1(p.y) }; });
+  ['target', 'from', 'to', 'contains'].forEach(function (k) { if (m[k]) o[k] = m[k]; });
+  return o;
+}
+function buildPayload() {
+  var live = marks.filter(function (m) { return !m.gone; }), order = [];
+  (ta.value.match(GLYPH_RE) || []).forEach(function (ch) {
+    var id = glyphId(ch);
+    if (order.indexOf(id) < 0 && live.some(function (m) { return m.id === id; })) order.push(id);
+  });
+  return { v: 1, kind: 'point-here', session: B.session || '', source: B.source || '', page: { width: W, height: H },
+    text: ta.value, order: order, marks: live.map(round), input: lastInput, at: new Date().toISOString() };
+}
+function loadImg(src) {
+  return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = no; i.src = src; });
+}
+function exportImages() {
+  var s = Math.min(shot.naturalWidth / W, Math.sqrt(12e6 / (W * H)));
+  var cw = Math.round(W * s), ch = Math.round(H * s), k = Math.max(1, W / 760);
+  var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + cw + '" height="' + ch + '" viewBox="0 0 ' + W + ' ' + H + '">' + marksSVG(k) + '</svg>';
+  return loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)).then(function (over) {
+    var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    var g = c.getContext('2d'); g.drawImage(shot, 0, 0, cw, ch); g.drawImage(over, 0, 0, cw, ch);
+    var out = { annotated: c.toDataURL('image/jpeg', 0.92) };
+    var live = marks.filter(function (m) { return !m.gone; });
+    if (live.length) {
+      var x0 = W, y0 = H, x1 = 0, y1 = 0;
+      live.forEach(function (m) {
+        var b = m.shape === 'arrow' ? { x: Math.min(m.x1, m.x2), y: Math.min(m.y1, m.y2), w: Math.abs(m.x2 - m.x1), h: Math.abs(m.y2 - m.y1) }
+              : m.shape === 'pin' ? { x: m.x, y: m.y, w: 0, h: 0 } : m;
+        x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+      });
+      var pad = Math.max(90, 0.12 * Math.max(x1 - x0, y1 - y0));
+      x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(W, x1 + pad); y1 = Math.min(H, y1 + pad);
+      if ((x1 - x0) * (y1 - y0) < 0.6 * W * H) {
+        var f = document.createElement('canvas'); f.width = Math.round((x1 - x0) * s); f.height = Math.round((y1 - y0) * s);
+        f.getContext('2d').drawImage(c, x0 * s, y0 * s, f.width, f.height, 0, 0, f.width, f.height);
+        out.focus = f.toDataURL('image/png'); out.focusBox = [r1(x0), r1(y0), r1(x1 - x0), r1(y1 - y0)];
+      }
+    }
+    return out;
+  });
+}
+
+/* ---------- sending ---------- */
+function within(p, ms) {
+  return Promise.race([p, new Promise(function (_, no) { setTimeout(function () { no(new Error('timeout')); }, ms); })]);
+}
+function inArtifact() { return !!(window.claude && typeof window.claude.use === 'function'); }
+function showCopy(payload) {
+  $('copyText').value = '[point-here]\n' + JSON.stringify(payload);
+  $('copy').hidden = false;
+}
+function showDone(mode) {
+  $('doneBody').textContent = mode === 'artifact' ? T.doneArtifact : T.doneLocal;
+  $('done').hidden = false;
+}
+function send() {
+  var payload = buildPayload();
+  if (!payload.marks.length && !payload.text.trim()) { toast(T.empty); return; }
+  var btn = $('send'); btn.disabled = true; btn.textContent = T.sending;
+  var job;
+  if (inArtifact()) {
+    job = within(window.claude.use('db'), 9000).then(function (db) {
+      if (!db) throw new Error('no db');
+      var id = String(Date.now()) + '-' + (++submitCount);
+      return within(db.doc('submissions/' + id).set(payload), 12000);
+    }).then(function () { showDone('artifact'); });
+  } else if (/^https?:$/.test(location.protocol)) {
+    job = exportImages().catch(function () { return {}; }).then(function (images) {
+      return fetch('submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ payload: payload, images: images }) });
+    }).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); showDone('local'); });
+  } else job = Promise.reject(new Error('offline'));
+  job.catch(function () { showCopy(payload); }).then(function () { btn.disabled = false; btn.textContent = T.send; });
+}
+$('send').addEventListener('click', send);
+ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
+ta.addEventListener('compositionstart', function () { composing = true; });
+ta.addEventListener('compositionend', function () { composing = false; syncFromText(); });
+ta.addEventListener('input', function () { autoGrow(); if (!composing) syncFromText(); });
+$('undo').addEventListener('click', function () {
+  var live = marks.filter(function (m) { return !m.gone; });
+  if (live.length) removeMark(live[live.length - 1].id);
+});
+$('zoomIn').addEventListener('click', function () { zoomBy(1.25); });
+$('zoomOut').addEventListener('click', function () { zoomBy(0.8); });
+$('fit').addEventListener('click', function () { userZoomed = false; applyZoom(fitZoom()); stage.scrollTop = 0; });
+$('again').addEventListener('click', function () { marks = []; ta.value = ''; autoGrow(); refresh(); $('done').hidden = true; });
+$('copyClose').addEventListener('click', function () { $('copy').hidden = true; });
+$('copyBtn').addEventListener('click', function () {
+  var t = $('copyText');
+  function manual() { t.focus(); t.select(); toast(T.copyManual); }
+  try { navigator.clipboard.writeText(t.value).then(function () { toast(T.copied); }, manual); } catch (e) { manual(); }
+});
+
+/* ---------- layout follows the on-screen keyboard ---------- */
+function layout() {
+  var vv = window.visualViewport, app = $('app');
+  if (vv) { app.style.height = vv.height + 'px'; app.style.top = vv.offsetTop + 'px'; }
+  if (W && !userZoomed) applyZoom(fitZoom());
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', layout); visualViewport.addEventListener('scroll', layout); }
+window.addEventListener('resize', layout);
+
+/* ---------- start ---------- */
+function applyStrings() {
+  document.documentElement.lang = T === STR.ko ? 'ko' : 'en';
+  $('title').textContent = (B && B.title) || T.title;
+  $('hint').textContent = window.matchMedia && matchMedia('(pointer: coarse)').matches ? T.hintTouch : T.hintMouse;
+  $('undo').textContent = T.undo; $('fit').textContent = T.fit; $('send').textContent = T.send;
+  ta.placeholder = T.placeholder; $('legend').setAttribute('data-empty', T.legendEmpty);
+  $('doneTitle').textContent = T.doneTitle; $('again').textContent = T.again;
+  $('copyTitle').textContent = T.copyTitle; $('copyBody').textContent = T.copyBody;
+  $('copyBtn').textContent = T.copyBtn; $('copyClose').textContent = T.copyClose;
+}
+function start(bundle) {
+  B = bundle; W = B.page.width; H = B.page.height; E = B.elements || [];
+  var lang = B.lang || (navigator.language || 'ko').slice(0, 2);
+  T = STR[lang] || (lang === 'ko' ? STR.ko : STR.en);
+  applyStrings();
+  ink.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  ink.setAttribute('preserveAspectRatio', 'none');
+  shot.src = B.image;
+  layout(); applyZoom(fitZoom()); renderLegend();
+  if (inArtifact()) { try { window.claude.use('db'); } catch (e) {} }   // warm up
+}
+applyStrings();
+fetch('bundle.json').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(start).catch(function () { toast(T.loadFail); });
+
+/* for scripts: redraw a saved submission and export it */
+window.__pointHere = {
+  recognize: recognize,
+  load: function (payload) { marks = (payload.marks || []).map(function (m) { return Object.assign({}, m); }); ta.value = payload.text || ''; refresh(); },
+  exportImages: function () { return (shot.complete && shot.naturalWidth ? Promise.resolve() : new Promise(function (ok) { shot.onload = ok; })).then(exportImages); },
+  payload: function () { return buildPayload(); }
+};
+})();
+</script>
+</body>
+</html>
