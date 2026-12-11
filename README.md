@@ -46,7 +46,7 @@ Claude Code에서 아래 두 줄을 실행합니다.
 | 환경 | 화면이 뜨는 곳 | 보낸 뒤 |
 |---|---|---|
 | 내 컴퓨터 (터미널, 데스크톱 앱) | 브라우저가 자동으로 열립니다. 같은 와이파이의 폰으로도 열 수 있습니다. | Claude가 바로 받습니다. |
-| 클라우드 세션, 모바일 앱 | 비공개 아티팩트 링크로 열립니다. | 채팅에 "보냈어"라고 한마디 하면 Claude가 읽어 갑니다. |
+| 클라우드 세션, 모바일 앱 | 비공개 아티팩트 링크로 열립니다. | **적용하기**를 누르면 Claude가 알아서 읽어 갑니다. 화면을 열어 두면 고친 화면으로 바뀌어 그 자리에서 다음 표시를 이어갈 수 있습니다. |
 
 ## 직접 실행해 보기
 
@@ -62,6 +62,8 @@ node scripts/selftest.js                                            # 전체 흐
 ## 알아 둘 점
 
 - 표시는 한 번에 50개까지입니다.
+- 클라우드·모바일에서는 보내기를 여러 번 한 뒤 **적용하기**로 한꺼번에 넘길 수 있고, **내역** 버튼으로 보낸 내용을 다시 볼 수 있습니다.
+- 표시 화면은 스스로 닫히지 않습니다. 다 끝나면 앱의 ✕ 로 닫습니다.
 - 한글 입력기로 글자를 조합하는 도중에 표시하는 경우는 실제 기기에서 충분히 검증되지 않았습니다. 문제가 있으면 이슈로 알려 주세요.
 - 캡처한 화면과 표시 내용은 내 컴퓨터의 임시 폴더, 또는 본인만 볼 수 있는 비공개 아티팩트에 저장됩니다.
 
@@ -103,11 +105,13 @@ Say `/point-here` or "let me show you on the screen".
 | Where | The screen opens | After you press Send |
 |---|---|---|
 | Your computer (terminal, desktop app) | In your browser; a phone on the same Wi-Fi can open it too | Claude receives it right away |
-| Cloud session, mobile app | As a private artifact link | Say "sent" in the chat and Claude picks it up |
+| Cloud session, mobile app | As a private artifact link | Press **Apply** and Claude picks it up by itself. Keep the page open and it switches to the updated screen for the next round |
 
 ### Notes
 
 - Up to 50 marks at a time.
+- In cloud and mobile sessions you can Send several times and hand them over together with **Apply**; **History** lists what you sent.
+- The marking screen cannot close itself. Close it with the app's own ✕ when you are done.
 - Marking while an IME is mid-composition (Korean, Japanese, Chinese) has not been verified on real devices. Please open an issue if a number lands in the wrong place.
 - Captures and marks stay in a temp folder on your machine, or in a private artifact only you can open.
 

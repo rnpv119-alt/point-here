@@ -1,8 +1,15 @@
 {
   "name": "point-here",
   "description": "Point at parts of a screen instead of describing them: draw on a screenshot while typing, and Claude gets your sentence with each mark tied to the element under it.",
-  "version": "0.1.0",
-  "author": { "name": "point-here contributors" },
+  "version": "0.2.0",
+  "author": {
+    "name": "point-here contributors"
+  },
   "license": "MIT",
-  "keywords": ["ui", "screenshot", "annotation", "feedback"]
+  "keywords": [
+    "ui",
+    "screenshot",
+    "annotation",
+    "feedback"
+  ]
 }

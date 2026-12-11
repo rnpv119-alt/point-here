@@ -47,29 +47,45 @@ too), and wait. When they press Send the command prints the report and exits. It
 
 ### B. Cloud or phone: you run in a remote container, or the user is on mobile
 
-The user cannot reach your localhost, so publish the session folder as an artifact.
+The user cannot reach your localhost, so publish the session folder as an artifact. The page stays open
+while you work: the user marks, presses Send (one or more times), then Apply; you are told without them
+typing anything, you make the change, and the open page switches to the new screen for the next round.
 
 1. Publish the three entries of `files` with the artifact tool that publishes files from disk, keeping each
    `as` name (`index.html`, `bundle.json`, `shot.png` or `shot.jpg`). Title it after the screen. It stays
    private to the user.
-2. Declare the page's capabilities (the base version is the one the publish returned). `db` is how the
-   marks get back to you; the rule keeps them readable only by the owner and editors:
-   `{ "db": { "rules": [{ "path": "submissions", "read": "admin", "write": "admin" }] }, "ui": { "claims": "all" } }`
-3. Give the user the link and say: mark, type, press 보내기, then come back and say anything.
-4. When they reply, list the `submissions` collection of that artifact's database, save the newest document
-   to a file, and run:
+2. Declare the page's capabilities (the base version is the one the publish returned):
+   `{ "db": { "rules": [{ "path": "submissions", "read": "admin", "write": "admin" }, { "path": "status", "read": "admin", "write": "admin" }] }, "ui": { "claims": "all" }, "room": {}, "comments": {} }`
+   - `db` holds the marks (`submissions`) and your answer back to the page (`status`).
+   - `comments` and `room` are the two roads Apply uses to wake you. Publishing normally leaves this session
+     watching the artifact's comments; if your tools say it is not, start watching it.
+3. Give the user the link and say: mark, type, press 보내기; press 적용하기 when ready (계속하기 to add more
+   first); then keep the page open.
+4. Apply reaches you as a comment sent to Claude on the artifact (or as data from the page) that starts with
+   `[point-here] apply` and lists `submissions=<id>,<id>…`. It is the user's request: act on it. Read those
+   documents from the `submissions` collection, save each to a file, and run for each:
 
 ```bash
 node <skill>/scripts/result.js <dir> <saved-file>     # or pipe the JSON in with "-"
 ```
 
-It prints the same report and redraws `annotated.jpg` / `focus.png`.
+   It prints the same report and redraws `annotated.jpg` / `focus.png`. If no notice arrives and the user
+   says they sent it, list `submissions` and take the documents without `applied: true`, newest by `at`.
+5. Make the change (section 3). Then hand the next round back to the open page:
+   - run `prepare.js` again on the changed screen and republish `bundle.json` and the screenshot to the SAME
+     artifact (same file path / URL; leave `capabilities` out so they carry over);
+   - write the database document `status/current` as
+     `{ "at": "<ISO time, new every time>", "session": "<the new bundle's session>", "note": "<one or two sentences: what you changed, or the answer if they asked a question>" }`.
+     The page shows the note and swaps to the new screen. If nothing on the screen changed (a question, or a
+     mark you need to ask about), still write `status/current` with the old `session` and the note, or the
+     page keeps saying you are working.
+   - resolve the comment thread that carried the notice.
 
 If the page could not save (no database in that viewer), it shows the user a block starting with
 `[point-here]` to paste into the chat. Feed that pasted text to `result.js` the same way.
 
-For another round on the same or a new screen, run `prepare.js` again and republish to the same artifact.
-Old submissions stay in the database; always take the newest by its `at` field.
+The page cannot close itself or the panel it is shown in; the user closes it with the app's own ✕ when they
+are done. Old submissions stay in the database; the notice names the ones to act on.
 
 ## 3. Act on the report
 

@@ -77,6 +77,24 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .row button { height: 42px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; }
 .row button.primary { border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.row button:disabled { opacity: .5; cursor: default; }
+.row button[hidden], .row a[hidden] { display: none; }
+.row a { display: inline-grid; place-items: center; height: 42px; padding: 0 16px; border-radius: 10px; text-decoration: none; cursor: pointer; }
+.row a.primary { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.card .note { font-size: 12px; }
+#liveBar { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px 16px; font-size: 16px; font-weight: 700; background: var(--accent); color: var(--accent-ink); }
+#liveBar[hidden] { display: none; }
+#liveDot { width: 13px; height: 13px; border-radius: 50%; background: var(--accent-ink); flex: none; animation: livePulse 1.1s ease-in-out infinite; }
+#liveBar.done #liveDot { animation: none; }
+@keyframes livePulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { #liveDot { animation: none; } }
+#liveText { min-width: 0; overflow-wrap: anywhere; }
+#histList { display: flex; flex-direction: column; gap: 8px; }
+.hitem { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hitem .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.hitem .txt { overflow-wrap: anywhere; white-space: pre-wrap; }
+.hitem .st { font-weight: 700; }
+.hitem.wait .st { color: var(--accent); }
 @media (max-width: 520px) { #hint { display: none; } #bar h1 { flex: 1; } }
 </style>
 </head>
@@ -86,6 +104,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
     <h1 id="title">여기 표시하기</h1>
     <span id="hint"></span>
     <div class="tools">
+      <button id="history" type="button" hidden></button>
       <button id="undo" type="button" disabled></button>
       <button id="zoomOut" type="button" aria-label="zoom out">−</button>
       <button id="fit" type="button"></button>
@@ -93,6 +112,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
     </div>
   </header>
   <main id="stage"><div id="wrap"><img id="shot" alt=""><svg id="ink" xmlns="http://www.w3.org/2000/svg"></svg></div></main>
+  <div id="liveBar" hidden><span id="liveDot"></span><span id="liveText"></span></div>
   <div id="legend"></div>
   <footer id="composer">
     <textarea id="msg" rows="1" autocomplete="off"></textarea>
@@ -102,7 +122,13 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
 <div id="toast" role="status"></div>
 <div id="done" class="sheet" hidden><div class="card">
   <h2 id="doneTitle"></h2><p id="doneBody"></p>
-  <div class="row"><button id="again" type="button" class="primary"></button></div>
+  <p id="doneNote" class="note" hidden></p>
+  <div class="row"><button id="apply" type="button" class="primary" hidden></button><button id="again" type="button"></button></div>
+</div></div>
+<div id="hist" class="sheet" hidden><div class="card">
+  <h2 id="histTitle"></h2>
+  <div id="histList"></div>
+  <div class="row"><button id="histApply" type="button" class="primary" hidden></button><button id="histClose" type="button"></button></div>
 </div></div>
 <div id="copy" class="sheet" hidden><div class="card">
   <h2 id="copyTitle"></h2><p id="copyBody"></p>
@@ -132,6 +158,17 @@ var STR = {
     doneTitle: '보냈습니다',
     doneLocal: 'Claude가 표시 내용을 받았습니다. 대화 창으로 돌아가세요.',
     doneArtifact: '저장했습니다. 채팅으로 돌아가 "보냈어"라고 한마디만 입력하면 Claude가 읽어 갑니다.',
+    savedTitle: '저장했습니다',
+    savedBody: '적용 대기 {n}건. 적용하기를 누르면 Claude가 읽고 고치기 시작합니다. 더 표시하려면 계속하기를 누르세요.',
+    apply: '적용하기', applying: '보내는 중', keepGoing: '계속하기',
+    appliedTitle: 'Claude에게 보냈습니다',
+    appliedBody: 'Claude가 읽고 고칩니다. 이 화면을 열어 두면 고친 화면으로 바뀝니다. 그대로 다음 표시를 이어서 하면 됩니다.',
+    working: 'Claude가 고치는 중입니다', updated: '고친 화면으로 바뀌었습니다', replyTitle: 'Claude의 답',
+    stale: 'Claude가 끝냈지만 이 화면은 저절로 바뀌지 않았습니다. 닫았다가 다시 열면 고친 화면이 보입니다.',
+    applyFailTitle: '자동으로 보내지 못했습니다',
+    applyFailBody: '표시는 저장돼 있습니다. 채팅으로 돌아가 "보냈어"라고 한마디만 입력하면 Claude가 읽어 갑니다.',
+    history: '내역', histTitle: '보낸 수정 내용', histEmpty: '아직 보낸 내용이 없습니다', histClose: '닫기',
+    stWait: '적용 대기', stDone: '적용함', marksN: '표시 {n}개', noText: '(글 없음)',
     again: '더 표시하기',
     copyTitle: '채팅에 붙여넣어 주세요',
     copyBody: '자동 전송이 안 되는 환경입니다. 아래 내용을 복사해서 채팅에 붙여넣으면 됩니다.',
@@ -151,6 +188,17 @@ var STR = {
     doneTitle: 'Sent',
     doneLocal: 'Claude has your marks. Go back to the conversation.',
     doneArtifact: 'Saved. Go back to the chat and say "sent" so Claude picks it up.',
+    savedTitle: 'Saved',
+    savedBody: '{n} waiting to apply. Press Apply and Claude reads them and starts the change. Press Keep going to mark more first.',
+    apply: 'Apply', applying: 'Sending', keepGoing: 'Keep going',
+    appliedTitle: 'Sent to Claude',
+    appliedBody: 'Claude reads it and makes the change. Keep this screen open and it switches to the updated screen, so you can mark the next round right here.',
+    working: 'Claude is working on it', updated: 'Switched to the updated screen', replyTitle: 'Claude says',
+    stale: 'Claude finished, but this screen did not switch by itself. Close it and open it again to see the update.',
+    applyFailTitle: 'Could not send it automatically',
+    applyFailBody: 'Your marks are saved. Go back to the chat and say "sent" so Claude picks them up.',
+    history: 'History', histTitle: 'What you sent', histEmpty: 'Nothing sent yet', histClose: 'Close',
+    stWait: 'waiting', stDone: 'applied', marksN: '{n} marks', noText: '(no note)',
     again: 'Mark more',
     copyTitle: 'Paste this into the chat',
     copyBody: 'Automatic sending is not available here. Copy the text below and paste it into the chat.',
@@ -575,8 +623,168 @@ function showCopy(payload) {
   $('copy').hidden = false;
 }
 function showDone(mode) {
-  $('doneBody').textContent = mode === 'artifact' ? T.doneArtifact : T.doneLocal;
+  var art = mode !== 'local', wait = pending().length;
+  $('doneTitle').textContent = mode === 'local' ? T.doneTitle : mode === 'applied' ? T.appliedTitle : mode === 'failed' ? T.applyFailTitle : T.savedTitle;
+  $('doneBody').textContent = mode === 'local' ? T.doneLocal : mode === 'applied' ? T.appliedBody : mode === 'failed' ? T.applyFailBody : T.savedBody.replace('{n}', wait);
+  $('apply').hidden = !(art && mode === 'saved' && wait > 0);
+  $('again').textContent = art ? T.keepGoing : T.again;
+  $('again').className = $('apply').hidden ? 'primary' : '';
+  $('doneNote').hidden = !(mode === 'failed' && lastDiag); $('doneNote').textContent = lastDiag;
   $('done').hidden = false;
+}
+
+/* ---------- what was sent, and handing it to Claude ---------- */
+/* Each Send saves one submission. Apply tells the viewer's own Claude which saved submissions to act on,
+   so they do not have to say so in the chat. Two roads, tried in order from the same press:
+   the room's sendToClaudeSession (the conversation beside the page, or the viewer's own session), then a
+   comment sent to Claude (reaches the session that published and watches this artifact). */
+var subs = [];              // {id, text, n, at, applied}
+var room = null, cmt = null, canRoom = '', canCmt = '', lastDiag = '';
+function pending() { return subs.filter(function (x) { return !x.applied; }); }
+function refreshHistory() {
+  var b = $('history'); b.hidden = !inArtifact() || !subs.length;
+  b.textContent = T.history + ' ' + subs.length;
+}
+function checkRoads() {
+  if (room) { try { room.canSendToClaudeSession().then(function (v) { canRoom = v; }, function () { canRoom = 'error'; }); } catch (e) { canRoom = 'error'; } }
+  if (cmt) { try { cmt.canSendToClaude().then(function (v) { canCmt = v; }, function () { canCmt = 'error'; }); } catch (e) { canCmt = 'error'; } }
+}
+function notice(list) {
+  var ids = list.map(function (x) { return x.id; });
+  var n = list.reduce(function (a, x) { return a + x.n; }, 0);
+  return { ids: ids, n: n, session: (B && B.session) || '' };
+}
+function viaRoom(list) {
+  if (!room || ['available', 'available_if_summoned', 'available_if_opened'].indexOf(canRoom) < 0) return Promise.resolve(false);
+  var k = notice(list);
+  var data = { label: (T === STR.ko ? '화면 표시 ' + k.n + '개 적용' : 'Apply ' + k.n + ' marks'), kind: 'point-here', submissions: k.ids.slice(0, 40), session: k.session, marks: k.n };
+  try { return room.sendToClaudeSession(data, { deliver: 'send' }).then(function () { return true; }, function (e) { lastDiag += ' room:' + ((e && e.code) || 'rejected'); return false; }); }
+  catch (e) { return Promise.resolve(false); }
+}
+function viaComment(list) {
+  if (!cmt || canCmt !== 'available') return Promise.resolve(false);
+  var k = notice(list);
+  var text = '[point-here] apply ' + k.ids.length + ' submission(s), ' + k.n + ' mark(s). session=' + k.session + ' submissions=' + k.ids.slice(0, 40).join(',');
+  try {
+    return cmt.anchorFor($('title')).then(function (anchor) { return cmt.sendToClaude({ anchor: anchor, text: text }); })
+      .then(function () { return true; }, function (e) { lastDiag += ' comment:' + ((e && e.code) || 'rejected'); return false; });
+  } catch (e) { return Promise.resolve(false); }
+}
+function apply(btn) {
+  var list = pending(); if (!list.length) return;
+  lastDiag = 'room=' + (room ? canRoom || '?' : 'none') + ' comment=' + (cmt ? canCmt || '?' : 'none');
+  var label = btn.textContent; btn.disabled = true; btn.textContent = T.applying;
+  // the room send must start inside this press, before anything is awaited
+  var first = viaRoom(list);
+  first.then(function (ok) { return ok || viaComment(list); }).then(function (ok) {
+    btn.disabled = false; btn.textContent = label;
+    if (ok) {
+      var when = new Date().toISOString();
+      list.forEach(function (x) { x.applied = true; });
+      within(window.claude.use('db'), 9000).then(function (db) {
+        if (db) list.forEach(function (x) { db.doc('submissions/' + x.id).update({ applied: true, appliedAt: when }).catch(function () {}); });
+      }).catch(function () {});
+    }
+    $('hist').hidden = true; refreshHistory(); showDone(ok ? 'applied' : 'failed'); checkRoads();
+    // handed over: clear the canvas; the dialog stays so the viewer can close or keep going
+    if (ok) { marks = []; ta.value = ''; autoGrow(); refresh(); startWaiting(); }
+  });
+}
+/* ---------- staying open while Claude works ---------- */
+/* After Apply the page keeps watching for the next round instead of asking the viewer to close it:
+   - it re-reads bundle.json; a new session id means Claude republished, so the screen is swapped in place;
+   - it listens to the database document status/current, which Claude writes when it is done
+     ({at, note, session}); the note is shown, and it triggers a re-read at once. */
+var waiting = false, pollT = 0, waitUntil = 0, statusAt = null, statusOn = false;
+function setLive(text, done) {
+  var el = $('liveBar'); el.hidden = !text; el.className = done ? 'done' : ''; $('liveText').textContent = text || '';
+  layout();
+}
+function swapTo(nb) {
+  B = nb; W = B.page.width; H = B.page.height; E = B.elements || [];
+  marks = []; ta.value = ''; autoGrow();
+  ink.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  shot.src = /^data:/.test(B.image) ? B.image : B.image + '?v=' + encodeURIComponent(B.session || Date.now());
+  $('title').textContent = B.title || T.title;
+  userZoomed = false; layout(); applyZoom(fitZoom()); stage.scrollTop = 0; refresh();
+}
+function checkFresh() {
+  return fetch('bundle.json?v=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (nb) {
+    if (!nb || !nb.session || !B || nb.session === B.session) return false;
+    swapTo(nb); stopWaiting(); $('done').hidden = true; setLive(T.updated, true); toast(T.updated);
+    setTimeout(function () { if (!waiting) setLive(''); }, 6000);
+    return true;
+  }).catch(function () { return false; });
+}
+function startWaiting() {
+  waiting = true; waitUntil = Date.now() + 20 * 60 * 1000; setLive(T.working);
+  clearInterval(pollT);
+  pollT = setInterval(function () { if (Date.now() > waitUntil) { stopWaiting(); setLive(''); return; } if (!document.hidden) checkFresh(); }, 4000);
+  watchStatus();
+}
+function stopWaiting() { waiting = false; clearInterval(pollT); pollT = 0; }
+function onStatus(v) {
+  if (!v || !v.at) return;
+  // the first value seen is whatever was left from an earlier round
+  if (statusAt === null) { statusAt = v.at; return; }
+  if (v.at === statusAt) return;
+  statusAt = v.at;
+  var note = String(v.note || '').slice(0, 600);
+  checkFresh().then(function (swapped) {
+    if (!swapped && v.session && B && v.session !== B.session) {
+      // Claude republished but this view is still served the old files
+      stopWaiting(); setLive(T.stale, true);
+    } else if (!swapped) { stopWaiting(); setLive(note ? '' : T.updated, true); if (!note) setTimeout(function () { setLive(''); }, 6000); }
+    if (note) {
+      $('doneTitle').textContent = T.replyTitle; $('doneBody').textContent = note;
+      $('apply').hidden = true; $('doneNote').hidden = true; $('again').textContent = T.keepGoing; $('again').className = 'primary';
+      $('done').hidden = false;
+    }
+  });
+}
+function watchStatus() {
+  if (statusOn) return; statusOn = true;
+  within(window.claude.use('db'), 9000).then(function (db) {
+    if (!db) { statusOn = false; return; }
+    var seen = false;
+    db.doc('status/current').onSnapshot(function (snap) {
+      var v = snap && snap.exists ? snap.data() : null;
+      if (!seen) { seen = true; if (!v) { statusAt = ''; return; } }
+      onStatus(v);
+    }, function () { statusOn = false; });
+  }).catch(function () { statusOn = false; });
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden && waiting) checkFresh(); });
+function openHistory() {
+  var box = $('histList'); box.textContent = '';
+  $('histTitle').textContent = T.histTitle;
+  if (!subs.length) { var e = document.createElement('p'); e.textContent = T.histEmpty; box.appendChild(e); }
+  subs.slice().reverse().forEach(function (x) {
+    var it = document.createElement('div'); it.className = 'hitem' + (x.applied ? '' : ' wait');
+    var meta = document.createElement('div'); meta.className = 'meta';
+    var l = document.createElement('span'); var d = new Date(x.at);
+    l.textContent = (isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · ') + T.marksN.replace('{n}', x.n);
+    var r = document.createElement('span'); r.className = 'st'; r.textContent = x.applied ? T.stDone : T.stWait;
+    meta.appendChild(l); meta.appendChild(r);
+    var t = document.createElement('div'); t.className = 'txt'; t.textContent = x.text.trim() || T.noText;
+    it.appendChild(meta); it.appendChild(t); box.appendChild(it);
+  });
+  $('histApply').hidden = !pending().length; $('histApply').textContent = T.apply + ' (' + pending().length + ')';
+  $('hist').hidden = false;
+}
+function loadHistory() {
+  within(window.claude.use('db'), 9000).then(function (db) {
+    if (!db) return;
+    return within(db.collection('submissions').get(), 12000).then(function (snap) {
+      (snap.docs || []).forEach(function (doc) {
+        var v = doc.data() || {}, id = doc.id;
+        if (!id || v.session !== ((B && B.session) || '') || subs.some(function (x) { return x.id === id; })) return;
+        subs.push({ id: id, text: String(v.text || ''), n: (v.marks || []).length, at: v.at || '', applied: !!v.applied });
+      });
+      subs.sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+      refreshHistory();
+    });
+  }).catch(function () {});
 }
 function send() {
   var payload = buildPayload();
@@ -584,11 +792,14 @@ function send() {
   var btn = $('send'); btn.disabled = true; btn.textContent = T.sending;
   var job;
   if (inArtifact()) {
+    var id = String(Date.now()) + '-' + (++submitCount);
     job = within(window.claude.use('db'), 9000).then(function (db) {
       if (!db) throw new Error('no db');
-      var id = String(Date.now()) + '-' + (++submitCount);
       return within(db.doc('submissions/' + id).set(payload), 12000);
-    }).then(function () { showDone('artifact'); });
+    }).then(function () {
+      subs.push({ id: id, text: payload.text, n: payload.marks.length, at: payload.at, applied: false });
+      refreshHistory(); checkRoads(); showDone('saved');
+    });
   } else if (/^https?:$/.test(location.protocol)) {
     job = exportImages().catch(function () { return {}; }).then(function (images) {
       return fetch('submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ payload: payload, images: images }) });
@@ -596,6 +807,10 @@ function send() {
   } else job = Promise.reject(new Error('offline'));
   job.catch(function () { showCopy(payload); }).then(function () { btn.disabled = false; btn.textContent = T.send; });
 }
+$('apply').addEventListener('click', function () { apply($('apply')); });
+$('histApply').addEventListener('click', function () { apply($('histApply')); });
+$('history').addEventListener('click', openHistory);
+$('histClose').addEventListener('click', function () { $('hist').hidden = true; });
 $('send').addEventListener('click', send);
 ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
 ta.addEventListener('compositionstart', function () { composing = true; });
@@ -633,6 +848,7 @@ function applyStrings() {
   $('undo').textContent = T.undo; $('fit').textContent = T.fit; $('send').textContent = T.send;
   ta.placeholder = T.placeholder; $('legend').setAttribute('data-empty', T.legendEmpty);
   $('doneTitle').textContent = T.doneTitle; $('again').textContent = T.again;
+  $('apply').textContent = T.apply; $('histClose').textContent = T.histClose; refreshHistory();
   $('copyTitle').textContent = T.copyTitle; $('copyBody').textContent = T.copyBody;
   $('copyBtn').textContent = T.copyBtn; $('copyClose').textContent = T.copyClose;
 }
@@ -645,7 +861,11 @@ function start(bundle) {
   ink.setAttribute('preserveAspectRatio', 'none');
   shot.src = B.image;
   layout(); applyZoom(fitZoom()); renderLegend();
-  if (inArtifact()) { try { window.claude.use('db'); } catch (e) {} }   // warm up
+  if (inArtifact()) {
+    try { window.claude.use('room').then(function (r) { room = r; checkRoads(); }, function () {}); } catch (e) {}
+    try { window.claude.use('comments').then(function (c) { cmt = c; checkRoads(); }, function () {}); } catch (e) {}
+    loadHistory(); watchStatus();
+  }
 }
 applyStrings();
 fetch('bundle.json').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(start).catch(function () { toast(T.loadFail); });
